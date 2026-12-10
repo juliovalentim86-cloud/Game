@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Labirinto Extremo</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      background-color: #090d16;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+    h1 { margin-bottom: 8px; font-size: 1.8rem; color: #ef4444; text-transform: uppercase; letter-spacing: 1px; }
+    .subtitle { font-size: 0.9rem; color: #94a3b8; margin-bottom: 12px; text-align: center; }
+    .controls-top {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    button {
+      padding: 10px 18px;
+      font-size: 1rem;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      background-color: #1e293b;
+      color: #fff;
+      border: 1px solid #334155;
+      transition: 0.2s;
+    }
+    button:hover { background-color: #334155; }
+    button.primary { background-color: #dc2626; border-color: #dc2626; font-weight: bold; }
+    button.primary:hover { background-color: #b91c1c; }
+    .stats {
+      display: flex;
+      gap: 24px;
+      margin-bottom: 12px;
+      font-size: 1.1rem;
+      background: #1e293b;
+      padding: 8px 20px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+    }
+    canvas {
+      background-color: #020617;
+      border: 3px solid #ef4444;
+      border-radius: 6px;
+      max-width: 100%;
+      height: auto;
+      box-shadow: 0 0 20px rgba(239, 68, 68, 0.2);
+    }
+    .dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 54px);
+      grid-template-rows: repeat(2, 54px);
+      gap: 6px;
+      margin-top: 16px;
+    }
+    .dpad button { font-size: 1.4rem; padding: 0; display: flex; align-items: center; justify-content: center; }
+    .up { grid-column: 2; grid-row: 1; }
+    .left { grid-column: 1; grid-row: 2; }
+    .down { grid-column: 2; grid-row: 2; }
+    .right { grid-column: 3; grid-row: 2; }
+
+    #victoryModal {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0, 0, 0, 0.88);
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 16px;
+    }
+    .modal-content {
+      background: #1e293b;
+      border: 2px solid #22c55e;
+      border-radius: 12px;
+      padding: 24px;
+      max-width: 520px;
+      width: 100%;
+      text-align: center;
+      box-shadow: 0 0 30px rgba(34, 197, 94, 0.4);
+    }
+    .modal-content h2 {
+      color: #4ade80;
+      font-size: 2rem;
+      margin-bottom: 8px;
+    }
+    .modal-content p {
+      color: #e2e8f0;
+      margin-bottom: 16px;
+      font-size: 1.1rem;
+    }
+    .video-container {
+      position: relative;
+      padding-bottom: 56.25%;
+      height: 0;
+      overflow: hidden;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      background: #000;
+    }
+    .video-container iframe {
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 100%;
+      border: 0;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Labirinto Extremo</h1>
+  <p class="subtitle">Modo Difícil (41x41) + Visão Limitada. Encontre a saída verde!</p>
+
+  <div class="controls-top">
+    <button class="primary" onclick="startGame()">Gerar Novo Labirinto</button>
+  </div>
+
+  <div class="stats">
+    <div>Tempo: <span id="timer">0</span>s</div>
+    <div>Passos: <span id="steps">0</span></div>
+  </div>
+
+  <canvas id="mazeCanvas" width="533" height="533"></canvas>
+
+  <div class="dpad">
+    <button class="up" onclick="movePlayer(0, -1)">▲</button>
+    <button class="left" onclick="movePlayer(-1, 0)">◀</button>
+    <button class="down" onclick="movePlayer(0, 1)">▼</button>
+    <button class="right" onclick="movePlayer(1, 0)">▶</button>
+  </div>
+
+  <div id="victoryModal">
+    <div class="modal-content">
+      <h2>PARABÉNS!</h2>
+      <p id="victoryStats">Você venceu o labirinto extremo!</p>
+      <div class="video-container" id="videoWrapper"></div>
+      <button class="primary" onclick="closeModalAndRestart()">Jogar Novamente</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('mazeCanvas');
+    const ctx = canvas.getContext('2d');
+    const timerEl = document.getElementById('timer');
+    const stepsEl = document.getElementById('steps');
+    const victoryModal = document.getElementById('victoryModal');
+    const victoryStats = document.getElementById('victoryStats');
+    const videoWrapper = document.getElementById('videoWrapper');
+
+    const SIZE = 41;
+    const VISION_RADIUS = 5;
+    let cols = SIZE, rows = SIZE, cellSize;
+    let grid = [];
+    let player = { x: 1, y: 1 };
+    let exit = { x: 1, y: 1 };
+    let steps = 0;
+    let seconds = 0;
+    let timerInterval = null;
+    let gameWon = false;
+
+    function generateMaze(size) {
+      cols = size;
+      rows = size;
+      grid = Array.from({ length: rows }, () => Array(cols).fill(1));
+
+      function carve(x, y) {
+        grid[y][x] = 0;
+        const dirs = [[0, -2], [2, 0], [0, 2], [-2, 0]].sort(() => Math.random() - 0.5);
+        for (const [dx, dy] of dirs) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx > 0 && nx < cols - 1 && ny > 0 && ny < rows - 1 && grid[ny][nx] === 1) {
+            grid[y + dy / 2][x + dx / 2] = 0;
+            carve(nx, ny);
+          }
+        }
+      }
+
+      carve(1, 1);
+      exit = { x: cols - 2, y: rows - 2 };
+      grid[exit.y][exit.x] = 0;
+    }
+
+    function draw() {
+      cellSize = canvas.width / cols;
+      ctx.fillStyle = '#020617';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const dist = Math.hypot(x - player.x, y - player.y);
+          if (dist <= VISION_RADIUS || (x === exit.x && y === exit.y)) {
+            if (grid[y][x] === 1) {
+              ctx.fillStyle = '#334155';
+              ctx.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
+            } else {
+              ctx.fillStyle = '#0f172a';
+              ctx.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
+            }
+          }
+        }
+      }
+
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(exit.x * cellSize + 1, exit.y * cellSize + 1, cellSize - 2, cellSize - 2);
+
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(
+        player.x * cellSize + cellSize / 2,
+        player.y * cellSize + cellSize / 2,
+        cellSize * 0.38,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+
+    function triggerVictory() {
+      gameWon = true;
+      clearInterval(timerInterval);
+      victoryStats.textContent = `Você escapou em ${seconds}s com ${steps} passos!`;
+      videoWrapper.innerHTML = `<iframe src="https://www.youtube.com/embed/tnyJXbPrGN8?autoplay=1" allow="autoplay; encrypted-media" allowfullscreen></iframe>`;
+      victoryModal.style.display = 'flex';
+    }
+
+    function closeModalAndRestart() {
+      videoWrapper.innerHTML = '';
+      victoryModal.style.display = 'none';
+      startGame();
+    }
+
+    function movePlayer(dx, dy) {
+      if (gameWon) return;
+      const nx = player.x + dx;
+      const ny = player.y + dy;
+
+      if (nx >= 0 && nx < cols && ny >= 0 && ny < rows && grid[ny][nx] === 0) {
+        player.x = nx;
+        player.y = ny;
+        steps++;
+        stepsEl.textContent = steps;
+        draw();
+
+        if (player.x === exit.x && player.y === exit.y) {
+          triggerVictory();
+        }
+      }
+    }
+
+    function startGame() {
+      clearInterval(timerInterval);
+      generateMaze(SIZE);
+      player = { x: 1, y: 1 };
+      steps = 0;
+      seconds = 0;
+      gameWon = false;
+      stepsEl.textContent = steps;
+      timerEl.textContent = seconds;
+
+      timerInterval = setInterval(() => {
+        seconds++;
+        timerEl.textContent = seconds;
+      }, 1000);
+
+      draw();
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        e.preventDefault();
+      }
+      if (e.key === 'ArrowUp' || e.key.toLowerCase() === 'w') movePlayer(0, -1);
+      if (e.key === 'ArrowDown' || e.key.toLowerCase() === 's') movePlayer(0, 1);
+      if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') movePlayer(-1, 0);
+      if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') movePlayer(1, 0);
+    });
+
+    startGame();
+  </script>
+</body>
+</html>
